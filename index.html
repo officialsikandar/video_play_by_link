@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dynamic Stream Player</title>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <style>
+      :root {
+        --bg: #0b0d12;
+        --panel: #141821;
+        --border: #262d3d;
+        --text: #eef2f7;
+        --muted: #9aa5b4;
+        --accent: #3b82f6;
+        --accent-hover: #2563eb;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 24px 16px;
+        gap: 16px;
+      }
+      .bar {
+        width: 100%;
+        max-width: 960px;
+        display: flex;
+        gap: 8px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 10px;
+      }
+      .input-wrap {
+        position: relative;
+        flex: 1;
+        display: flex;
+        align-items: center;
+      }
+      input[type="url"] {
+        width: 100%;
+        height: 44px;
+        padding: 0 44px 0 14px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: #0d1017;
+        color: var(--text);
+        font-size: 14px;
+        outline: none;
+      }
+      input[type="url"]:focus {
+        border-color: var(--accent);
+      }
+      .paste-btn {
+        position: absolute;
+        right: 6px;
+        width: 32px;
+        height: 32px;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        cursor: pointer;
+        display: grid;
+        place-items: center;
+      }
+      .paste-btn:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: var(--text);
+      }
+      .load-btn {
+        height: 44px;
+        padding: 0 20px;
+        border: none;
+        border-radius: 8px;
+        background: var(--accent);
+        color: #fff;
+        font-weight: 600;
+        font-size: 14px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .load-btn:hover {
+        background: var(--accent-hover);
+      }
+      .stage {
+        width: 100%;
+        max-width: 960px;
+        aspect-ratio: 16 / 9;
+        background: #000;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      video {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .status {
+        width: 100%;
+        max-width: 960px;
+        font-size: 13px;
+        color: var(--muted);
+        min-height: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <form class="bar" id="playerForm">
+      <div class="input-wrap">
+        <input
+          id="urlInput"
+          type="url"
+          placeholder="Paste .m3u8 or .mp4 stream URL..."
+          value=""
+          required
+        />
+        <button type="button" class="paste-btn" id="pasteBtn" title="Paste from clipboard" aria-label="Paste from clipboard">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+        </button>
+      </div>
+      <button type="submit" class="load-btn">Load</button>
+    </form>
+
+    <div class="stage">
+      <video id="video" controls autoplay playsinline></video>
+    </div>
+
+    <div class="status" id="status">Ready.</div>
+
+    <script>
+      const form = document.getElementById("playerForm");
+      const input = document.getElementById("urlInput");
+      const pasteBtn = document.getElementById("pasteBtn");
+      const video = document.getElementById("video");
+      const statusEl = document.getElementById("status");
+
+      let hlsInstance = null;
+
+      function setStatus(msg) {
+        statusEl.textContent = msg;
+      }
+
+      function destroyHls() {
+        if (hlsInstance) {
+          hlsInstance.destroy();
+          hlsInstance = null;
+        }
+      }
+
+      function isHlsUrl(url) {
+        return /\.m3u8($|\?)/i.test(url);
+      }
+
+      function loadStream(rawUrl) {
+        const url = rawUrl.trim();
+        if (!url) return;
+
+        destroyHls();
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+
+        if (isHlsUrl(url) && window.Hls && Hls.isSupported()) {
+          setStatus("Loading HLS stream...");
+          hlsInstance = new Hls();
+          hlsInstance.loadSource(url);
+          hlsInstance.attachMedia(video);
+
+          hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+            setStatus("Playing HLS stream.");
+            video.play().catch(() => {});
+          });
+
+          hlsInstance.on(Hls.Events.ERROR, (_event, data) => {
+            if (data.fatal) {
+              setStatus(`HLS error (${data.type}: ${data.details}). Host may block CORS, Referer, or token.`);
+            }
+          });
+        } else if (video.canPlayType("application/vnd.apple.mpegurl") || !isHlsUrl(url)) {
+          setStatus("Loading video...");
+          video.src = url;
+          video.play().then(() => setStatus("Playing video.")).catch(() => {});
+        } else {
+          setStatus("HLS is not supported in this browser.");
+        }
+      }
+
+      pasteBtn.addEventListener("click", async () => {
+        try {
+          if (!navigator.clipboard || !navigator.clipboard.readText) {
+            setStatus("Clipboard API unavailable here. Focus input and press Ctrl+V / Cmd+V.");
+            input.focus();
+            return;
+          }
+          const text = (await navigator.clipboard.readText()).trim();
+          if (!text) {
+            setStatus("Clipboard is empty.");
+            return;
+          }
+          input.value = text;
+          loadStream(text);
+        } catch {
+          setStatus("Clipboard permission denied. Allow paste or use Ctrl+V / Cmd+V.");
+          input.focus();
+        }
+      });
+
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        loadStream(input.value);
+      });
+
+      video.addEventListener("error", () => {
+        setStatus("Playback error. Check if the stream URL expired or requires a proxy/Referer.");
+      });
+
+      loadStream(input.value);
+    </script>
+  </body>
+</html>
